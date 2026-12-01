@@ -24,7 +24,6 @@ namespace Nagi.WinUI.Services.Implementations;
 /// </summary>
 public class SettingsService : IUISettingsService, IDisposable
 {
-    private const string VolumeKey = "AppVolume";
     private const string MuteStateKey = "AppMuteState";
     private const string ShuffleStateKey = "MusicShuffleState";
     private const string RepeatModeKey = "MusicRepeatMode";
@@ -264,12 +263,13 @@ public class SettingsService : IUISettingsService, IDisposable
 
     public Task<double> GetInitialVolumeAsync()
     {
-        return Task.FromResult(Math.Clamp(GetValue(VolumeKey, SettingsDefaults.Volume), 0.0, 1.0));
+        return Task.FromResult(PlaybackVolumeSettings.Load(_store, SettingsDefaults.Volume));
     }
 
     public Task SaveVolumeAsync(double volume)
     {
-        return SetValueAsync(VolumeKey, Math.Clamp(volume, 0.0, 1.0));
+        PlaybackVolumeSettings.Save(_store, volume);
+        return Task.CompletedTask;
     }
 
     public Task<bool> GetInitialMuteStateAsync()

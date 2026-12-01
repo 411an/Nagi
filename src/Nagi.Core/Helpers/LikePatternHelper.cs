@@ -15,4 +15,10 @@ public static class LikePatternHelper
             .Replace("_", EscapeCharacter + "_", StringComparison.Ordinal);
         return $"%{escaped}%";
     }
+
+    /// <summary>
+    /// Matches an escaped SQL LIKE pattern without regard to Unicode letter case. For database queries only.
+    /// </summary>
+    public static bool Matches(string? text, string pattern, string escapeCharacter) =>
+        throw new NotSupportedException("This method must be translated to a database query.");
 }

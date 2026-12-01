@@ -65,6 +65,7 @@ public sealed class LibVlcAudioPlayerService : IAudioPlayer, IDisposable
     // fade animations do not propagate to the UI or persist to settings.
     private double _userVolume = 1.0;
     private volatile bool _isFading;
+    private readonly List<int> _unreportedVlcVolumes = [];
     private volatile bool _isFadeOnPlayPauseEnabled;
     private int _fadeInDurationMs = 200;
     private int _fadeOutDurationMs = 150;
@@ -487,12 +488,12 @@ public sealed class LibVlcAudioPlayerService : IAudioPlayer, IDisposable
                 {
                     // Silence before playing so fade-in starts from zero.
                     _isFading = true;
-                    _mediaPlayer.SetVolume(0);
+                    SetVlcVolume(0);
                 }
                 else
                 {
                     // Ensure VLC volume matches user volume; a prior fade-out could have left it at 0.
-                    _mediaPlayer.SetVolume((int)Math.Clamp(_userVolume * 100, 0, 100));
+                    SetVlcVolume(VlcVolumeScale.ToNative(_userVolume));
                 }
 
                 _isExplicitStop = false;
@@ -504,7 +505,7 @@ public sealed class LibVlcAudioPlayerService : IAudioPlayer, IDisposable
                 else
                 {
                     _isFading = false;
-                    _mediaPlayer.SetVolume((int)Math.Clamp(_userVolume * 100, 0, 100));
+                    SetVlcVolume(VlcVolumeScale.ToNative(_userVolume));
                     _logger.LogWarning("LibVLC rejected the play command. Last error: {LastError}",
                         _libVlc?.LastLibVLCError);
                 }
@@ -520,7 +521,7 @@ public sealed class LibVlcAudioPlayerService : IAudioPlayer, IDisposable
         }
 
         if (startFadeIn)
-            _ = FadeAsync(0.0, _userVolume, TimeSpan.FromMilliseconds(_fadeInDurationMs), fadeCt);
+            _ = FadeAsync(0, VlcVolumeScale.ToNative(_userVolume), TimeSpan.FromMilliseconds(_fadeInDurationMs), fadeCt);
     }
 
     public async Task PauseAsync()
@@ -573,8 +574,18 @@ public sealed class LibVlcAudioPlayerService : IAudioPlayer, IDisposable
             // Read the actual VLC volume as the starting point rather than _userVolume.
             // If a fade-in was canceled mid-way (rapid play→pause), starting from _userVolume
             // would cause VLC to briefly ramp up before fading out — an audible blip.
-            double fromVolume = Math.Clamp((_mediaPlayer?.Volume ?? 0) / 100.0, 0.0, targetUserVolume);
-            await FadeAsync(fromVolume, 0.0, TimeSpan.FromMilliseconds(_fadeOutDurationMs), fadeCt).ConfigureAwait(false);
+            int fromVolume;
+            await _vlcOperationLock.WaitAsync(fadeCt).ConfigureAwait(false);
+            try
+            {
+                if (_isDisposed || _mediaPlayer is null) return;
+                fromVolume = Math.Clamp(_mediaPlayer.Volume, 0, VlcVolumeScale.ToNative(targetUserVolume));
+            }
+            finally
+            {
+                _vlcOperationLock.Release();
+            }
+            await FadeAsync(fromVolume, 0, TimeSpan.FromMilliseconds(_fadeOutDurationMs), fadeCt).ConfigureAwait(false);
 
             if (_isDisposed || _mediaPlayer is null || fadeCt.IsCancellationRequested) return;
 
@@ -727,7 +738,7 @@ public sealed class LibVlcAudioPlayerService : IAudioPlayer, IDisposable
         {
             var song = _currentSong;
             _mediaPlayer.SeekTo(song is not null ? CuePlayback.ToSeekPosition(song, position) : position,
-                fast: song?.IsCueTrack != true);
+                fast: false);
         }
         else
             _logger.LogWarning("Seek command received, but media is not seekable.");
@@ -744,28 +755,35 @@ public sealed class LibVlcAudioPlayerService : IAudioPlayer, IDisposable
             : TimeSpan.FromTicks(microseconds * ticksPerMicrosecond);
     }
 
-    public Task SetVolumeAsync(double volume)
+    public async Task SetVolumeAsync(double volume)
     {
-        if (_isDisposed) return Task.CompletedTask;
+        if (_isDisposed) return;
         EnsureInitialized();
-        if (_isDisposed || _mediaPlayer is null) return Task.CompletedTask;
+        if (_isDisposed || _mediaPlayer is null) return;
 
-        // Ensure volume is a valid finite number
         if (!double.IsFinite(volume))
         {
             _logger.LogWarning("SetVolumeAsync received invalid volume: {Volume}. Ignoring.", volume);
-            return Task.CompletedTask;
+            return;
         }
 
-        // Cancel any in-progress fade so the user's explicit change takes effect immediately
+        // Cancel any in-progress fade so the user's explicit change takes effect immediately.
         var oldVolCts = Interlocked.Exchange(ref _fadeCts, null);
         oldVolCts?.Cancel();
         oldVolCts?.Dispose();
         _isFading = false;
 
-        _userVolume = Math.Clamp(volume, 0.0, 1.0);
-        _mediaPlayer.SetVolume((int)Math.Clamp(_userVolume * 100, 0, 100));
-        return Task.CompletedTask;
+        await _vlcOperationLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_isDisposed || _mediaPlayer is null) return;
+            _userVolume = Math.Clamp(volume, 0.0, 1.0);
+            SetVlcVolume(VlcVolumeScale.ToNative(_userVolume));
+        }
+        finally
+        {
+            _vlcOperationLock.Release();
+        }
     }
 
     public void SetFadeOnPlayPauseEnabled(bool isEnabled)
@@ -860,27 +878,45 @@ public sealed class LibVlcAudioPlayerService : IAudioPlayer, IDisposable
         _mediaPlayer.SetEqualizer(_equalizer);
     }
 
+    // LibVLC reports changes from its audio thread, sometimes after a fade has ended.
+    // A late fade-out report must not replace the user's volume with zero.
+    private void SetVlcVolume(int volume)
+    {
+        lock (_unreportedVlcVolumes) _unreportedVlcVolumes.Add(volume);
+        _mediaPlayer!.SetVolume(volume);
+    }
+
+    private bool IsOwnVlcVolume(int reported)
+    {
+        lock (_unreportedVlcVolumes)
+        {
+            var index = _unreportedVlcVolumes.IndexOf(reported);
+            if (index < 0) return false;
+            _unreportedVlcVolumes.RemoveRange(0, index + 1);
+            return true;
+        }
+    }
+
     /// <summary>
-    ///     Ramps the VLC player volume from <paramref name="fromVolume"/> to <paramref name="toVolume"/>
+    ///     Ramps the native VLC volume from <paramref name="fromVolume"/> to <paramref name="toVolume"/>
     ///     over <paramref name="duration"/>, suppressing <see cref="VolumeChanged"/> events throughout.
     ///     Cancelling <paramref name="ct"/> aborts the ramp immediately.
     /// </summary>
-    private async Task FadeAsync(double fromVolume, double toVolume, TimeSpan duration, CancellationToken ct)
+    private async Task FadeAsync(int fromVolume, int toVolume, TimeSpan duration, CancellationToken ct)
     {
         if (_isDisposed || _mediaPlayer is null) return;
-
-        if (duration <= TimeSpan.Zero)
-        {
-            _mediaPlayer?.SetVolume((int)Math.Clamp(toVolume * 100, 0, 100));
-            _isFading = false;
-            return;
-        }
 
         const int stepIntervalMs = 10;
         int steps = Math.Max(1, (int)(duration.TotalMilliseconds / stepIntervalMs));
         _isFading = true;
         try
         {
+            if (duration <= TimeSpan.Zero)
+            {
+                await SetFadeVolumeAsync(toVolume, ct).ConfigureAwait(false);
+                return;
+            }
+
             double delta = toVolume - fromVolume;
 
             for (int i = 1; i <= steps; i++)
@@ -891,14 +927,18 @@ public sealed class LibVlcAudioPlayerService : IAudioPlayer, IDisposable
                 // at the start (fade-out) because human hearing is logarithmic.
                 double t = (double)i / steps;
                 double vol = fromVolume + delta * Math.Sin(t * Math.PI / 2.0);
-                _mediaPlayer?.SetVolume((int)Math.Clamp(vol * 100, 0, 100));
+                await SetFadeVolumeAsync((int)Math.Round(vol), ct).ConfigureAwait(false);
                 try { await Task.Delay(stepIntervalMs, ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
             }
 
             // Snap to target if we completed without cancellation
             if (!ct.IsCancellationRequested && !_isDisposed)
-                _mediaPlayer?.SetVolume((int)Math.Clamp(toVolume * 100, 0, 100));
+                await SetFadeVolumeAsync(toVolume, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A manual command or a newer fade has taken ownership of the volume.
         }
         finally
         {
@@ -908,6 +948,20 @@ public sealed class LibVlcAudioPlayerService : IAudioPlayer, IDisposable
             // Clearing here on cancellation would race with the new fade's _isFading = true.
             if (!ct.IsCancellationRequested)
                 _isFading = false;
+        }
+    }
+
+    private async Task SetFadeVolumeAsync(int volume, CancellationToken ct)
+    {
+        await _vlcOperationLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_isDisposed || _mediaPlayer is null || ct.IsCancellationRequested) return;
+            SetVlcVolume(volume);
+        }
+        finally
+        {
+            _vlcOperationLock.Release();
         }
     }
 
@@ -1159,15 +1213,17 @@ public sealed class LibVlcAudioPlayerService : IAudioPlayer, IDisposable
 
     private void OnMediaPlayerVolumeChanged(object? sender, MediaPlayerVolumeChangedEventArgs e)
     {
-        if (_isDisposed || _isFading) return;
+        if (_isDisposed) return;
 
         // LibVLC 4 uses the Windows audio-session volume. A change made in Windows Settings
         // therefore arrives here just like a change made through Nagi. Keep our user-volume
         // snapshot in sync so the next track does not restore a stale value over the user's
         // Windows mixer adjustment.
         var reportedVolume = _mediaPlayer?.Volume ?? -1;
-        if (reportedVolume >= 0)
-            Interlocked.Exchange(ref _userVolume, Math.Clamp(reportedVolume / 100.0, 0.0, 1.0));
+        var isExternal = reportedVolume >= 0 && !IsOwnVlcVolume(reportedVolume);
+        if (_isFading) return;
+        if (isExternal)
+            Interlocked.Exchange(ref _userVolume, VlcVolumeScale.FromNative(reportedVolume));
 
         _dispatcherService.TryEnqueue(() =>
         {

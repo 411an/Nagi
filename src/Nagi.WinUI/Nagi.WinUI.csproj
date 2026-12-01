@@ -46,6 +46,7 @@
     <!-- == Build Configuration: Release (AOT/Trimming)                 == -->
     <!-- =============================================================== -->
     <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+        <PublishReadyToRun>true</PublishReadyToRun>
         <Optimize>true</Optimize>
         <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     </PropertyGroup>

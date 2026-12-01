@@ -1,5 +1,8 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
+using Nagi.Core.Helpers;
 using Nagi.Core.Models;
 
 namespace Nagi.Core.Data;
@@ -13,6 +16,9 @@ public class MusicDbContext : DbContext
 
     public MusicDbContext(DbContextOptions<MusicDbContext> options) : base(options)
     {
+        // Externally supplied, already-open connections do not raise ConnectionOpened.
+        if (options.Extensions.OfType<RelationalOptionsExtension>().FirstOrDefault()?.Connection is { } connection)
+            Interceptors.SqlitePragmaInterceptor.ConfigureFunctions(connection);
     }
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -40,6 +46,13 @@ public class MusicDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.HasDbFunction(() => LikePatternHelper.Matches(default, default!, default!))
+            .HasTranslation(arguments => new LikeExpression(
+                new SqlFunctionExpression("lower", [arguments[0]], true, [true], typeof(string), arguments[0].TypeMapping),
+                new SqlFunctionExpression("lower", [arguments[1]], true, [true], typeof(string), arguments[1].TypeMapping),
+                arguments[2],
+                null));
 
         // Configure the Song entity.
         modelBuilder.Entity<Song>(entity =>

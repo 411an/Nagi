@@ -64,12 +64,15 @@ This fork is not affiliated with the original project. Please report problems wi
 
 ### Playback
 
+- **Volume:** the slider follows the Windows volume mixer scale. Updating preserves the loudness of a saved volume, so the displayed percentage can change. Pausing with a fade keeps the chosen volume for the next playback.
+- **Seeking:** ordinary files and CUE tracks use precise seeking; positions within a CUE track remain relative to that track.
 - **Track transitions:** the next queue item is prepared in LibVLC while the current item plays, including CUE tracks inside one file. Listen-history writes run in the background. Manual track selection and Stop cancel obsolete preparation so a late automatic transition cannot override the user's choice.
 - **Real spectrum visualizer.** The 28 bars in the top-left panel show the spectrum of the playing track, from 40 Hz to 11 kHz, in step with the playback position. When a track starts, FFmpeg decodes it in the background at low priority: the first bars are ready at once, and a four-minute song is done in about a second on a laptop i3. Nothing is written to disk. The spectrum of the current track is kept in memory (about 150 KB) and dropped when the next track starts or the visualizer is hidden. The bars show the file itself, so volume, ReplayGain and the equalizer do not change them. Without [FFmpeg](https://ffmpeg.org/download.html) on the `PATH`, or for a file FFmpeg cannot read, the bars play a decorative animation instead.
 - **Unplayable files are skipped.** When a file cannot be played, Nagi moves on to the next track the way the Next button does, also in Repeat track mode. If nothing in the queue plays, it stops after one pass (at most ten files in a row) instead of retrying the same file.
 
 ### Library and tags
 
+- **Search:** text matching ignores letter case for Cyrillic and other Unicode letters. Folder, playlist and artist search scopes, file-path matches and literal `%`, `_` and `!` characters are preserved.
 - **CUE albums:** a single audio file with a single-file `.cue` sheet next to it appears as separate tracks, with their own titles, durations, seeking and queue navigation. Rescan an existing library to pick up CUE sheets. UTF-8 and legacy Cyrillic encodings are supported; embedded CUE sheets and multi-file CUE albums are not yet supported.
 - **Album editions:** editions of the same album in separate folders get separate groups with folder labels and consistent track/queue order when browsing a parent folder.
 - **Library refresh:** registered music folders are checked once at startup. During the session, use the folder menu's **Rescan** command to pick up added, changed or removed music files and subfolders. Nagi does not watch folders or periodically rescan them while running. The folder tree and track list refresh after a scan; disconnected drives stay in the library during the startup check.

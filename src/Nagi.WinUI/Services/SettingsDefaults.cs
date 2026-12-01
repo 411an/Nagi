@@ -26,7 +26,7 @@ public static class SettingsDefaults
     public const bool DynamicThemingEnabled = false;
     public const bool RestorePlaybackStateEnabled = true;
     public const bool StartMinimizedEnabled = false;
-    public const double Volume = 0.5;
+    public const double Volume = 1.0;
     public const bool MuteState = false;
     public const bool ShuffleState = false;
     public const RepeatMode DefaultRepeatMode = RepeatMode.Off;

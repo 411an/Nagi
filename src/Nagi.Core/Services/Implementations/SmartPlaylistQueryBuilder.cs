@@ -1,4 +1,4 @@
-﻿using System.Linq.Expressions;
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Nagi.Core.Data;
 using Nagi.Core.Models;
@@ -471,10 +471,10 @@ public class SmartPlaylistQueryBuilder
         var normalizedTerm = ArtistNameHelper.NormalizeStringCore(searchTerm) ?? searchTerm;
         var term = LikePatternHelper.CreateContainsPattern(normalizedTerm);
         return query.Where(s =>
-            EF.Functions.Like(s.Title, term, LikePatternHelper.EscapeCharacter)
-            || EF.Functions.Like(s.ArtistName, term, LikePatternHelper.EscapeCharacter)
-            || s.SongArtists.Any(sa => EF.Functions.Like(sa.Artist.Name, term, LikePatternHelper.EscapeCharacter))
-            || (s.Album != null && (EF.Functions.Like(s.Album.Title, term, LikePatternHelper.EscapeCharacter) || EF.Functions.Like(s.Album.ArtistName, term, LikePatternHelper.EscapeCharacter) || s.Album.AlbumArtists.Any(aa => EF.Functions.Like(aa.Artist.Name, term, LikePatternHelper.EscapeCharacter)))));
+            LikePatternHelper.Matches(s.Title, term, LikePatternHelper.EscapeCharacter)
+            || LikePatternHelper.Matches(s.ArtistName, term, LikePatternHelper.EscapeCharacter)
+            || s.SongArtists.Any(sa => LikePatternHelper.Matches(sa.Artist.Name, term, LikePatternHelper.EscapeCharacter))
+            || (s.Album != null && (LikePatternHelper.Matches(s.Album.Title, term, LikePatternHelper.EscapeCharacter) || LikePatternHelper.Matches(s.Album.ArtistName, term, LikePatternHelper.EscapeCharacter) || s.Album.AlbumArtists.Any(aa => LikePatternHelper.Matches(aa.Artist.Name, term, LikePatternHelper.EscapeCharacter)))));
     }
 
     #endregion

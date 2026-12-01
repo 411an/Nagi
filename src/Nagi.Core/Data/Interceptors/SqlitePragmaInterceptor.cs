@@ -30,6 +30,7 @@ public sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
     private static void ApplyPragmas(DbConnection connection)
     {
         if (connection is not SqliteConnection) return;
+        ConfigureFunctions(connection);
         using var cmd = connection.CreateCommand();
         cmd.CommandText =
             "PRAGMA journal_mode=WAL; " +
@@ -38,5 +39,15 @@ public sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
             "PRAGMA temp_store=MEMORY; " +
             "PRAGMA busy_timeout=5000;";
         cmd.ExecuteNonQuery();
+    }
+
+    internal static void ConfigureFunctions(DbConnection connection)
+    {
+        if (connection is SqliteConnection sqlite)
+        {
+            // SQLite's built-in lower() only folds ASCII. Keep library searches and
+            // smart-playlist text rules consistent with the in-memory Unicode search.
+            sqlite.CreateFunction("lower", (string? value) => value?.ToLowerInvariant(), isDeterministic: true);
+        }
     }
 }
