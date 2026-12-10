@@ -668,6 +668,8 @@ public static class Strings
     public static string SettingsPage_ArtistSplitting_Description => GetString("SettingsPage_ArtistSplitting_Description");
     public static string SettingsPage_GenreSplitting_Header => GetString("SettingsPage_GenreSplitting_Header");
     public static string SettingsPage_GenreSplitting_Description => GetString("SettingsPage_GenreSplitting_Description");
+    public static string SettingsPage_BrowseTrackLimit_Header => GetString("SettingsPage_BrowseTrackLimit_Header");
+    public static string SettingsPage_BrowseTrackLimit_Description => GetString("SettingsPage_BrowseTrackLimit_Description");
     public static string SettingsPage_RescanLibrary_Content => GetString("SettingsPage_RescanLibrary_Content");
     public static string SettingsPage_RescanLibrary_ToolTip => GetString("SettingsPage_RescanLibrary_ToolTip");
     public static string SettingsPage_OnlineMetadata_Header => GetString("SettingsPage_OnlineMetadata_Header");
@@ -837,6 +839,7 @@ public static class Strings
     public static string Shell_ColTitle => GetString("Shell_ColTitle");
     public static string Shell_ColDuration => GetString("Shell_ColDuration");
     public static string Shell_TracksCount => GetString("Shell_TracksCount");
+    public static string Shell_LoadedTracksCount => GetString("Shell_LoadedTracksCount");
     public static string Shell_FileInfo => GetString("Shell_FileInfo");
     public static string Shell_FileInfo_Title => GetString("Shell_FileInfo_Title");
 }

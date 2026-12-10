@@ -1678,6 +1678,12 @@
   <data name="SettingsPage_GenreSplitting_Description" xml:space="preserve">
     <value>Определите символы, используемые для разделения нескольких жанров (например, ';/'). Оставьте пустым, чтобы отключить.</value>
   </data>
+  <data name="SettingsPage_BrowseTrackLimit_Header" xml:space="preserve">
+    <value>Глубина загрузки треков</value>
+  </data>
+  <data name="SettingsPage_BrowseTrackLimit_Description" xml:space="preserve">
+    <value>Максимальное количество треков в центральном списке; 0 — весь список без ограничения (всех вложенных папок).</value>
+  </data>
   <data name="SettingsPage_RescanLibrary_Content" xml:space="preserve">
     <value>Пересканировать библиотеку</value>
   </data>
@@ -2202,6 +2208,9 @@
   </data>
   <data name="Shell_TracksCount" xml:space="preserve">
     <value>Треков: {0}</value>
+  </data>
+  <data name="Shell_LoadedTracksCount" xml:space="preserve">
+    <value>Треков: {0} из {1}</value>
   </data>
   <data name="Shell_FileInfo" xml:space="preserve">
     <value>Сведения о файле</value>

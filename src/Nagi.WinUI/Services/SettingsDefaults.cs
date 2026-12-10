@@ -47,6 +47,7 @@ public static class SettingsDefaults
     public const PlayerBackgroundMaterial DefaultPlayerBackgroundMaterial = Models.PlayerBackgroundMaterial.Acrylic;
     public const double DefaultPlayerTintIntensity = 1.0;
     public const int DefaultSongsPerPage = 50;
+    public const int DefaultBrowseTrackLimit = 200;
     public const bool IgnoreLeadingArticlesOnSortEnabled = true;
 
     // Default Sort Orders

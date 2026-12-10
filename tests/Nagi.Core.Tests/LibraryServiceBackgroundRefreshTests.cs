@@ -25,7 +25,7 @@ public sealed class LibraryServiceBackgroundRefreshTests : IDisposable
 
     public LibraryServiceBackgroundRefreshTests()
     {
-        _fileSystem.EnumerateFilesWithLastWriteTime(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<SearchOption>())
+        _fileSystem.EnumerateFilesWithLastWriteTime(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<SearchOption>(), Arg.Any<ICollection<string>>())
             .Returns(_ => _diskEntries);
         _fileSystem.GetFiles(Arg.Any<string>(), Arg.Any<string>()).Returns([]);
         _fileSystem.GetExtension(Arg.Any<string>()).Returns(call => Path.GetExtension(call.ArgAt<string>(0)));

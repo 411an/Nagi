@@ -75,6 +75,8 @@ public interface IUISettingsService : ISettingsService
     /// </summary>
     event Action<int>? SongsPerPageChanged;
 
+    event Action<int>? BrowseTrackLimitChanged;
+
     /// <summary>
     ///     Gets whether system-wide transparency effects are currently enabled.
     ///     This is a live value from the OS, not a stored setting.
@@ -370,6 +372,10 @@ public interface IUISettingsService : ISettingsService
     ///     Sets the number of songs to display per page in song lists.
     /// </summary>
     Task SetSongsPerPageAsync(int songsPerPage);
+
+    Task<int> GetBrowseTrackLimitAsync();
+
+    Task SetBrowseTrackLimitAsync(int limit);
 
     /// <summary>
     ///     Gets the last selected shell browse (centre list) target, if any.

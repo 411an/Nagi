@@ -9,7 +9,9 @@ public interface IFileSystemService
     void CreateDirectory(string path);
     void DeleteDirectory(string path, bool recursive);
     IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption);
-    IEnumerable<(string Path, DateTime LastWriteTimeUtc)> EnumerateFilesWithLastWriteTime(string path, string searchPattern, SearchOption searchOption);
+    /// <param name="unlistedDirectories">Receives directories whose listing failed or was incomplete.</param>
+    IEnumerable<(string Path, DateTime LastWriteTimeUtc)> EnumerateFilesWithLastWriteTime(
+        string path, string searchPattern, SearchOption searchOption, ICollection<string>? unlistedDirectories = null);
     string[] GetFiles(string path, string searchPattern);
     Task WriteAllBytesAsync(string path, byte[] bytes);
     Task WriteAllTextAsync(string path, string contents);

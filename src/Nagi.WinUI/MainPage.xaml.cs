@@ -30,6 +30,9 @@ public sealed partial class MainPage : UserControl
     private readonly IDispatcherService _dispatcherService;
     private readonly Debouncer _libraryRefresh = new(TimeSpan.FromMilliseconds(500));
     private bool _isUnloaded;
+    private long _browseLoadVersion;
+    private long _playRequestVersion;
+    private LibraryTreeNode? _browseNode;
 
     public MainPage()
     {
@@ -77,6 +80,7 @@ public sealed partial class MainPage : UserControl
     {
         Loaded -= OnMainPageLoaded;
         _libraryScanner.LibraryContentChanged += OnLibraryContentChanged;
+        _settingsService.BrowseTrackLimitChanged += OnBrowseTrackLimitChanged;
         if (App.RootWindow is MainWindow mainWindow)
             mainWindow.ApplyShellMinimumSize();
 
@@ -157,53 +161,13 @@ public sealed partial class MainPage : UserControl
         };
     }
 
-    private async Task LoadSongHitAsync(LibraryTreeNode node)
-    {
-        if (Tree.IsPlaylistMode && node.PlaylistId is { } playlistId)
-        {
-            await Browse.LoadPlaylistAsync(playlistId, node.Name);
-            return;
-        }
-
-        if (Tree.IsArtistMode && node.ArtistId is { } artistId)
-        {
-            var header = node.Subtitle?.Split("  ·  ", 2, StringSplitOptions.TrimEntries) is { Length: 2 } parts
-                ? parts[0]
-                : node.Name;
-            await Browse.LoadArtistAsync(artistId, header);
-            return;
-        }
-
-        await Browse.LoadFolderAsync(node.RootFolderId, node.Path, node.Name);
-    }
-
     /// <summary>
-    ///     A song hit restores as the folder, playlist, or artist that was opened from it.
+    ///     A song hit restores as its containing folder.
     /// </summary>
     private LibraryTreeNode BrowseStateNode(LibraryTreeNode node)
     {
         if (node.Kind != LibraryTreeNodeKind.Song)
             return node;
-
-        if (Tree.IsPlaylistMode && node.PlaylistId is { } playlistId)
-        {
-            return new LibraryTreeNode
-            {
-                Kind = LibraryTreeNodeKind.Playlist,
-                PlaylistId = playlistId,
-                Name = node.Name
-            };
-        }
-
-        if (Tree.IsArtistMode && node.ArtistId is { } artistId)
-        {
-            return new LibraryTreeNode
-            {
-                Kind = LibraryTreeNodeKind.Artist,
-                ArtistId = artistId,
-                Name = node.Name
-            };
-        }
 
         return new LibraryTreeNode
         {
@@ -236,10 +200,29 @@ public sealed partial class MainPage : UserControl
     private void OnMainPageUnloaded(object sender, RoutedEventArgs e)
     {
         _isUnloaded = true;
+        _playRequestVersion++;
+        _browseLoadVersion++;
+        Browse.Clear();
         _libraryScanner.LibraryContentChanged -= OnLibraryContentChanged;
+        _settingsService.BrowseTrackLimitChanged -= OnBrowseTrackLimitChanged;
         _libraryRefresh.Dispose();
         ContentFrame.Navigated -= OnContentFrameNavigated;
         Unloaded -= OnMainPageUnloaded;
+    }
+
+    private async void OnBrowseTrackLimitChanged(int limit)
+    {
+        try
+        {
+            await _dispatcherService.EnqueueAsync(async () =>
+            {
+                if (!_isUnloaded) await Browse.ReloadAsync();
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to apply browse track limit {Limit}", limit);
+        }
     }
 
     private void OnLibraryContentChanged(object? sender, LibraryContentChangedEventArgs e)
@@ -396,39 +379,63 @@ public sealed partial class MainPage : UserControl
 
     private void TreePane_NodeSelected(object? sender, LibraryTreeNode node)
     {
+        // ItemInvoked can follow DoubleTapped for the same item; keep its pending play request.
+        if (ReferenceEquals(_browseNode, node)) return;
+        _playRequestVersion++;
         _ = LoadBrowseAsync(node);
     }
 
-    private void TreePane_NodePlayRequested(object? sender, LibraryTreeNode node)
+    private async void TreePane_NodePlayRequested(object? sender, LibraryTreeNode node)
     {
-        _ = Tree.PlayRecursiveCommand.ExecuteAsync(node);
-    }
-
-    private async Task LoadBrowseAsync(LibraryTreeNode node, bool persist = true, bool scrollToSelection = true)
-    {
+        var request = ++_playRequestVersion;
         try
         {
+            if (node.Kind == LibraryTreeNodeKind.Song && node.SongId is { } songId)
+            {
+                if (await LoadBrowseAsync(node) && request == _playRequestVersion)
+                    await PlayBrowseSongAsync(songId, request);
+            }
+            else
+                await Tree.PlayRecursiveCommand.ExecuteAsync(node);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to play library selection {Name}", node.Name);
+        }
+    }
+
+    private async Task<bool> LoadBrowseAsync(LibraryTreeNode node, bool persist = true, bool scrollToSelection = true)
+    {
+        var version = ++_browseLoadVersion;
+        _browseNode = node;
+        try
+        {
+            bool loaded;
             switch (node.Kind)
             {
                 case LibraryTreeNodeKind.Playlist when node.PlaylistId is { } playlistId:
-                    await Browse.LoadPlaylistAsync(playlistId, node.Name);
+                    loaded = await Browse.LoadPlaylistAsync(playlistId, node.Name);
                     break;
                 case LibraryTreeNodeKind.Artist when node.ArtistId is { } artistId:
-                    await Browse.LoadArtistAsync(artistId, node.Name);
+                    loaded = await Browse.LoadArtistAsync(artistId, node.Name);
                     break;
                 case LibraryTreeNodeKind.Album when node.AlbumId is { } albumId:
-                    await Browse.LoadAlbumAsync(albumId, node.Name);
+                    loaded = await Browse.LoadAlbumAsync(albumId, node.Name);
                     break;
-                case LibraryTreeNodeKind.Song:
-                    await LoadSongHitAsync(node);
+                case LibraryTreeNodeKind.Song when node.SongId is { } songId:
+                    loaded = await Browse.LoadSongAsync(songId, node.Name);
                     break;
                 default:
-                    await Browse.LoadFolderAsync(node.RootFolderId, node.Path, node.Name);
+                    loaded = await Browse.LoadFolderAsync(node.RootFolderId, node.Path, node.Name);
                     break;
             }
 
+            if (!loaded || _isUnloaded || version != _browseLoadVersion) return false;
+
             if (persist)
                 await _settingsService.SetShellBrowseStateAsync(FromNode(Tree.Mode, BrowseStateNode(node)));
+
+            if (_isUnloaded || version != _browseLoadVersion) return false;
 
             if (scrollToSelection)
             {
@@ -439,23 +446,33 @@ public sealed partial class MainPage : UserControl
             }
             if (ViewModel.CurrentPlayingTrack is null)
                 ViewModel.SetIdlePreview(Browse.FirstSong);
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to fill browse list for {Name}", node.Name);
+            return false;
         }
     }
 
     private async void SongList_SongPlayRequested(object? sender, BrowseSongRow row)
     {
-        var playback = App.Services!.GetRequiredService<IMusicPlaybackService>();
-        var (ids, index) = await ResolveBrowseQueueAsync(row.Song.Id).ConfigureAwait(true);
-        if (ids.Count == 0)
+        var request = ++_playRequestVersion;
+        try
         {
-            await playback.PlayAsync(row.Song).ConfigureAwait(true);
-            return;
+            await PlayBrowseSongAsync(row.Song.Id, request);
         }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to play browse song {SongId}", row.Song.Id);
+        }
+    }
 
+    private async Task PlayBrowseSongAsync(Guid songId, long request)
+    {
+        var (ids, index) = await ResolveBrowseQueueAsync(songId).ConfigureAwait(true);
+        if (_isUnloaded || request != _playRequestVersion || ids.Count == 0 || index < 0) return;
+        var playback = App.Services!.GetRequiredService<IMusicPlaybackService>();
         await playback.PlayAsync(ids, index).ConfigureAwait(true);
     }
 
@@ -464,11 +481,12 @@ public sealed partial class MainPage : UserControl
     /// </summary>
     private async Task<bool> ExpandQueueFromBrowseAsync(bool forward)
     {
+        var request = ++_playRequestVersion;
         var currentId = ViewModel.CurrentPlayingTrack?.Id ?? Browse.FirstSong?.Id;
         if (currentId is null) return false;
 
         var (ids, index) = await ResolveBrowseQueueAsync(currentId.Value).ConfigureAwait(true);
-        if (ids.Count <= 1) return false;
+        if (_isUnloaded || request != _playRequestVersion || ids.Count <= 1 || index < 0) return false;
 
         var target = forward ? index + 1 : index - 1;
         if (ViewModel.CurrentPlayingTrack is null)
@@ -480,21 +498,8 @@ public sealed partial class MainPage : UserControl
         return true;
     }
 
-    private async Task<(IReadOnlyList<Guid> Ids, int Index)> ResolveBrowseQueueAsync(Guid songId)
-    {
-        if (Tree.SelectedNode is { } node)
-        {
-            var recursive = node.Kind == LibraryTreeNodeKind.Folder;
-            var ids = (await Tree.CollectSongIdsAsync(node, recursive).ConfigureAwait(true)).ToList();
-            var index = ids.FindIndex(id => id == songId);
-            if (ids.Count > 0)
-                return (ids, index >= 0 ? index : 0);
-        }
-
-        var visible = Browse.VisibleSongIds.ToList();
-        var visibleIndex = visible.FindIndex(id => id == songId);
-        return (visible, visibleIndex >= 0 ? visibleIndex : 0);
-    }
+    private Task<(IReadOnlyList<Guid> Ids, int Index)> ResolveBrowseQueueAsync(Guid songId) =>
+        Browse.ResolveQueueAsync(songId);
 
     private void QueueFlyout_DragOver(object sender, DragEventArgs e)
     {

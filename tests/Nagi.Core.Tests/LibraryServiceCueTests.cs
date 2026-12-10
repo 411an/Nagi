@@ -54,7 +54,7 @@ public sealed class LibraryServiceCueTests : IDisposable
             logger);
 
         _fileSystem.DirectoryExists(Arg.Any<string>()).Returns(true);
-        _fileSystem.EnumerateFilesWithLastWriteTime(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<SearchOption>())
+        _fileSystem.EnumerateFilesWithLastWriteTime(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<SearchOption>(), Arg.Any<ICollection<string>>())
             .Returns(_ => _diskEntries);
         _fileSystem.IsNetworkPath(Arg.Any<string>()).Returns(false);
         _fileSystem.GetFiles(Arg.Any<string>(), Arg.Any<string>()).Returns([]);
@@ -198,6 +198,103 @@ public sealed class LibraryServiceCueTests : IDisposable
         (await _libraryService.RescanFolderForMusicAsync(folder.Id)).Should().BeTrue();
 
         (await ReadSongIdsAsync(audioPath)).Should().BeEquivalentTo(before);
+    }
+
+    [Fact]
+    public async Task Rescan_IncompleteNestedListing_PreservesSongsAndCuePlaylistButRemovesOtherBranch()
+    {
+        var folder = new Folder { Id = Guid.NewGuid(), Path = @"C:\Music", Name = "Music" };
+        var protectedAudio = @"C:\Music\Album\disc.flac";
+        var protectedCue = @"C:\Music\Album\disc.cue";
+        var ordinary = @"C:\Music\Album\Nested\song.mp3";
+        var removed = @"C:\Music\Album2\gone.mp3";
+        var fresh = @"C:\Music\New\fresh.mp3";
+        var playlist = new Playlist { Id = Guid.NewGuid(), Name = "Keep" };
+        var cueId = Guid.NewGuid();
+        playlist.PlaylistSongs.Add(new PlaylistSong { SongId = cueId, Order = 1 });
+        await using (var context = _dbHelper.ContextFactory.CreateDbContext())
+        {
+            context.Folders.Add(folder);
+            context.Playlists.Add(playlist);
+            context.Songs.AddRange(
+                new Song { Id = cueId, FolderId = folder.Id, FilePath = protectedAudio, DirectoryPath = @"C:\Music\Album", CueTrackNumber = 1, CueFilePath = protectedCue, Title = "Track" },
+                new Song { Id = Guid.NewGuid(), FolderId = folder.Id, FilePath = ordinary, DirectoryPath = @"C:\Music\Album\Nested", Title = "Nested" },
+                new Song { Id = Guid.NewGuid(), FolderId = folder.Id, FilePath = removed, DirectoryPath = @"C:\Music\Album2", Title = "Gone" });
+            await context.SaveChangesAsync();
+        }
+
+        _diskEntries.Add((fresh, DateTime.UtcNow));
+        _metadata = new SongFileMetadata { FilePath = fresh, FileModifiedDate = _diskEntries[0].LastWriteTimeUtc, Title = "Fresh", Artists = ["Artist"], AlbumArtists = ["Artist"] };
+        _fileSystem.EnumerateFilesWithLastWriteTime(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<SearchOption>(), Arg.Any<ICollection<string>>())
+            .Returns(call => { call.ArgAt<ICollection<string>>(3).Add(@"c:/music/ALBUM/"); return _diskEntries; });
+
+        (await _libraryService.RescanFolderForMusicAsync(folder.Id)).Should().BeTrue();
+        await using var verify = _dbHelper.ContextFactory.CreateDbContext();
+        (await verify.Songs.AnyAsync(s => s.FilePath == protectedAudio)).Should().BeTrue();
+        (await verify.Songs.AnyAsync(s => s.FilePath == ordinary)).Should().BeTrue();
+        (await verify.Songs.AnyAsync(s => s.FilePath == removed)).Should().BeFalse();
+        (await verify.Songs.AnyAsync(s => s.FilePath == fresh)).Should().BeTrue();
+        (await verify.PlaylistSongs.AnyAsync(p => p.PlaylistId == playlist.Id && p.SongId == cueId)).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rescan_IncompleteCueDirectory_DoesNotCollapseTracksOrExtractPartialFile(bool forceFullScan)
+    {
+        var folder = new Folder { Id = Guid.NewGuid(), Path = @"C:\Music\Partial", Name = "Partial" };
+        var audio = @"C:\Music\Partial\Album\disc.flac";
+        var cue = @"C:\Music\Partial\Album\disc.cue";
+        var firstId = Guid.NewGuid();
+        var secondId = Guid.NewGuid();
+        var audioTime = DateTime.UtcNow.AddHours(-1);
+        var cueTime = DateTime.UtcNow.AddHours(-1);
+        await using (var context = _dbHelper.ContextFactory.CreateDbContext())
+        {
+            context.Folders.Add(folder);
+            context.Songs.AddRange(
+                new Song { Id = firstId, FolderId = folder.Id, FilePath = audio, DirectoryPath = Path.GetDirectoryName(audio)!, CueTrackNumber = 1, CueFilePath = cue, CueFileModifiedDate = cueTime, FileModifiedDate = audioTime, StartOffsetTicks = 0, DurationTicks = TimeSpan.FromSeconds(10).Ticks, Title = "One" },
+                new Song { Id = secondId, FolderId = folder.Id, FilePath = audio, DirectoryPath = Path.GetDirectoryName(audio)!, CueTrackNumber = 2, CueFilePath = cue, CueFileModifiedDate = cueTime, FileModifiedDate = audioTime, StartOffsetTicks = TimeSpan.FromSeconds(10).Ticks, DurationTicks = TimeSpan.FromSeconds(20).Ticks, Title = "Two" });
+            await context.SaveChangesAsync();
+        }
+        _diskEntries.Add((audio, audioTime));
+        _diskEntries.Add((Path.Combine(Path.GetDirectoryName(audio)!, "new.flac"), DateTime.UtcNow));
+        _fileSystem.EnumerateFilesWithLastWriteTime(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<SearchOption>(), Arg.Any<ICollection<string>>())
+            .Returns(call => { call.ArgAt<ICollection<string>>(3).Add(@"C:\Music\Partial\Album"); return _diskEntries; });
+        _metadataService.ClearReceivedCalls();
+
+        (await _libraryService.RescanFolderForMusicAsync(folder.Id, forceFullScan)).Should().BeFalse();
+        await _metadataService.DidNotReceiveWithAnyArgs().ExtractMetadataAsync(default!, default, default);
+        await using var verify = _dbHelper.ContextFactory.CreateDbContext();
+        var rows = await verify.Songs.Where(s => s.FilePath == audio).OrderBy(s => s.CueTrackNumber).ToListAsync();
+        rows.Select(s => s.Id).Should().Equal(firstId, secondId);
+        rows.Select(s => s.StartOffsetTicks).Should().Equal(0, TimeSpan.FromSeconds(10).Ticks);
+        rows.Select(s => s.DurationTicks).Should().Equal(TimeSpan.FromSeconds(10).Ticks, TimeSpan.FromSeconds(20).Ticks);
+        (await verify.Songs.AnyAsync(s => s.FilePath.EndsWith("new.flac"))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Rescan_AfterIncompleteListing_ReconcilesDeletionOnNextSuccessfulScan()
+    {
+        var folder = new Folder { Id = Guid.NewGuid(), Path = @"C:\Music\Retry", Name = "Retry" };
+        var gone = @"C:\Music\Retry\gone.mp3";
+        await using (var context = _dbHelper.ContextFactory.CreateDbContext())
+        {
+            context.Folders.Add(folder);
+            context.Songs.Add(new Song { FolderId = folder.Id, FilePath = gone, DirectoryPath = folder.Path, Title = "Gone" });
+            await context.SaveChangesAsync();
+        }
+        var incomplete = true;
+        _fileSystem.EnumerateFilesWithLastWriteTime(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<SearchOption>(), Arg.Any<ICollection<string>>())
+            .Returns(call => { if (incomplete) call.ArgAt<ICollection<string>>(3).Add(folder.Path); return Array.Empty<(string, DateTime)>(); });
+        (await _libraryService.RescanFolderForMusicAsync(folder.Id)).Should().BeFalse();
+        await using (var verify = _dbHelper.ContextFactory.CreateDbContext())
+            (await verify.Songs.AnyAsync(s => s.FilePath == gone)).Should().BeTrue();
+
+        incomplete = false;
+        (await _libraryService.RescanFolderForMusicAsync(folder.Id)).Should().BeTrue();
+        await using var final = _dbHelper.ContextFactory.CreateDbContext();
+        (await final.Songs.AnyAsync(s => s.FilePath == gone)).Should().BeFalse();
     }
 
     [Fact]

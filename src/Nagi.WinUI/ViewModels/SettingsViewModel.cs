@@ -204,6 +204,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         IsWasapiExclusiveModeEnabled = SettingsDefaults.WasapiExclusiveModeEnabled;
         IsFadeOnPlayPauseEnabled = SettingsDefaults.FadeOnPlayPauseEnabled;
         EqualizerPreamp = SettingsDefaults.EqualizerPreamp;
+        BrowseTrackLimit = SettingsDefaults.DefaultBrowseTrackLimit;
 
         _isInitializing = false;
     }
@@ -235,6 +236,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial bool IsFadeOnPlayPauseEnabled { get; set; }
     [ObservableProperty] public partial double FadeInDurationMs { get; set; }
     [ObservableProperty] public partial double FadeOutDurationMs { get; set; }
+    [ObservableProperty] public partial double BrowseTrackLimit { get; set; }
     [ObservableProperty] public partial float EqualizerPreamp { get; set; }
     [ObservableProperty] public partial Windows.UI.Color AccentColor { get; set; }
     [ObservableProperty] public partial string ArtistSplitCharacters { get; set; } = string.Empty;
@@ -486,6 +488,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             var fadeTask = _settingsService.GetFadeOnPlayPauseEnabledAsync();
             var fadeInTask = _settingsService.GetFadeInDurationMsAsync();
             var fadeOutTask = _settingsService.GetFadeOutDurationMsAsync();
+            var browseTrackLimitTask = _settingsService.GetBrowseTrackLimitAsync();
 
             var accentColorTask = _settingsService.GetAccentColorAsync();
             var artistSplitTask = _settingsService.GetArtistSplitCharactersAsync();
@@ -506,7 +509,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
                 rememberPositionTask, rememberPaneTask, volumeNormTask, wasapiExclusiveTask, fadeTask, fadeInTask, fadeOutTask,
                 accentColorTask, artistSplitTask, genreSplitTask, languageTask, lyricsProvidersTask, metadataProvidersTask,
                 playerMaterialTask, playerTintTask,
-                ignoreArticlesTask);
+                ignoreArticlesTask, browseTrackLimitTask);
 
             foreach (var item in navItemsTask.Result)
             {
@@ -542,6 +545,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             IsFadeOnPlayPauseEnabled = fadeTask.Result;
             FadeInDurationMs = fadeInTask.Result;
             FadeOutDurationMs = fadeOutTask.Result;
+            BrowseTrackLimit = browseTrackLimitTask.Result;
 
             SelectedPlayerBackgroundMaterial = playerMaterialTask.Result;
             PlayerTintIntensity = playerTintTask.Result;
@@ -1662,6 +1666,20 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         {
             _logger.LogError(ex, "Error changing fade out duration to {Value}", value);
         }
+    }
+
+    async partial void OnBrowseTrackLimitChanged(double value)
+    {
+        if (_isInitializing || double.IsNaN(value) || double.IsInfinity(value)) return;
+        var normalized = Math.Clamp(Math.Truncate(value), 0, int.MaxValue);
+        if (BrowseTrackLimit != normalized)
+        {
+            _isInitializing = true;
+            BrowseTrackLimit = normalized;
+            _isInitializing = false;
+        }
+        try { await _settingsService.SetBrowseTrackLimitAsync((int)normalized); }
+        catch (Exception ex) { _logger.LogError(ex, "Error changing browse track limit to {Value}", value); }
     }
 
     /// <summary>

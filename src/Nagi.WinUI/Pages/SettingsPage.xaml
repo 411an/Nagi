@@ -445,6 +445,14 @@
                 <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" Text="{x:Bind resources:Strings.SettingsPage_Section_Data, Mode=OneTime}" />
 
                 <controls:SettingsCard
+                    Header="{x:Bind resources:Strings.SettingsPage_BrowseTrackLimit_Header, Mode=OneTime}" Description="{x:Bind resources:Strings.SettingsPage_BrowseTrackLimit_Description, Mode=OneTime}">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE8A5;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <NumberBox Width="160" HorizontalAlignment="Right" Minimum="0" Maximum="2147483647" SmallChange="1" LargeChange="100" SpinButtonPlacementMode="Compact" Value="{x:Bind ViewModel.BrowseTrackLimit, Mode=TwoWay}" />
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
                     Header="{x:Bind resources:Strings.SettingsPage_IgnoreLeadingArticles_Header, Mode=OneTime}" Description="{x:Bind resources:Strings.SettingsPage_IgnoreLeadingArticles_Description, Mode=OneTime}">
                     <controls:SettingsCard.HeaderIcon>
                         <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE8CB;" />

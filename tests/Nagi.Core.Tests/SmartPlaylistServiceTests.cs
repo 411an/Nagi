@@ -899,11 +899,11 @@ public class SmartPlaylistServiceTests : IDisposable
         // Arrange
         var playlist = await _service.CreateSmartPlaylistAsync("Large Page Test");
 
-        // Act - Request a very large page size (should be capped at 500)
+        // Act - Request a very large page size (should be capped at the shared maximum)
         var result = await _service.GetMatchingSongsPagedAsync(playlist!.Id, 1, 10000);
 
         // Assert
-        result.PageSize.Should().Be(500); // Capped at max
+        result.PageSize.Should().Be(5000); // Capped at max
     }
 
     [Fact]

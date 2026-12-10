@@ -83,7 +83,7 @@ public class LibraryServiceBugTests : IDisposable
 
         var songFiles = Enumerable.Range(1, 101).Select(i => ($"C:\\Music\\LargeScan\\song{i}.mp3", DateTime.UtcNow)).ToList();
         _fileSystem.DirectoryExists(folder.Path).Returns(true);
-        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories).Returns(songFiles);
+        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories, Arg.Any<ICollection<string>>()).Returns(songFiles);
         _fileSystem.GetExtension(Arg.Any<string>()).Returns(".mp3");
 
         _metadataService.ExtractMetadataAsync(Arg.Any<string>(), Arg.Any<string?>())
@@ -114,7 +114,7 @@ public class LibraryServiceBugTests : IDisposable
             .Select(i => ($"C:\\Music\\BrokenScan\\song{i}.mp3", DateTime.UtcNow))
             .ToList();
         _fileSystem.DirectoryExists(folder.Path).Returns(true);
-        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories)
+        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories, Arg.Any<ICollection<string>>())
             .Returns(songFiles);
         _fileSystem.GetExtension(Arg.Any<string>()).Returns(".mp3");
         _metadataService.ExtractMetadataAsync(Arg.Any<string>(), folder.Path)
@@ -156,7 +156,7 @@ public class LibraryServiceBugTests : IDisposable
             .Append((existingSong.FilePath, DateTime.UtcNow))
             .ToList();
         _fileSystem.DirectoryExists(folder.Path).Returns(true);
-        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories).Returns(files);
+        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories, Arg.Any<ICollection<string>>()).Returns(files);
         _fileSystem.GetExtension(Arg.Any<string>()).Returns(".mp3");
 
         var releaseSlowExtraction = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -212,7 +212,7 @@ public class LibraryServiceBugTests : IDisposable
 
         var filePath = "C:\\Music\\BusyScan\\song.mp3";
         _fileSystem.DirectoryExists(folder.Path).Returns(true);
-        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories)
+        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories, Arg.Any<ICollection<string>>())
             .Returns(new[] { (filePath, DateTime.UtcNow) });
         _fileSystem.GetExtension(Arg.Any<string>()).Returns(".mp3");
 
@@ -259,7 +259,7 @@ public class LibraryServiceBugTests : IDisposable
 
         var filePath = "C:\\Music\\QueuedScan\\song.mp3";
         _fileSystem.DirectoryExists(folder.Path).Returns(true);
-        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories)
+        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories, Arg.Any<ICollection<string>>())
             .Returns(new[] { (filePath, DateTime.UtcNow) });
         _fileSystem.GetExtension(Arg.Any<string>()).Returns(".mp3");
 
@@ -336,7 +336,7 @@ public class LibraryServiceBugTests : IDisposable
 
         // Mock file system finding the file with a NEW timestamp
         _fileSystem.DirectoryExists(folder.Path).Returns(true);
-        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories)
+        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories, Arg.Any<ICollection<string>>())
             .Returns(new[] { ("C:\\Music\\Scan\\song.mp3", DateTime.UtcNow) });
         _fileSystem.GetExtension(Arg.Any<string>()).Returns(".mp3");
 
@@ -448,7 +448,7 @@ public class LibraryServiceBugTests : IDisposable
         }
 
         _fileSystem.DirectoryExists(folder.Path).Returns(true);
-        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories)
+        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories, Arg.Any<ICollection<string>>())
             .Returns(new[] { (filePath, modified) });
         _fileSystem.GetExtension(filePath).Returns(".mp3");
         _metadataService.ExtractMetadataAsync(filePath, folder.Path, false)
@@ -508,7 +508,7 @@ public class LibraryServiceBugTests : IDisposable
 
         // Mock file system
         _fileSystem.DirectoryExists(folder.Path).Returns(true);
-        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories)
+        _fileSystem.EnumerateFilesWithLastWriteTime(folder.Path, "*.*", SearchOption.AllDirectories, Arg.Any<ICollection<string>>())
             .Returns(new[] { ("C:\\Music\\TrimTest\\song1.mp3", DateTime.UtcNow), ("C:\\Music\\TrimTest\\song2.mp3", DateTime.UtcNow) });
         _fileSystem.GetExtension(Arg.Any<string>()).Returns(".mp3");
 

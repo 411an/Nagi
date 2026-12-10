@@ -52,10 +52,77 @@ public sealed class SafeFileEnumeratorTests : IDisposable
     public void EnumerateFilesWithLastWriteTime_MissingRootReturnsEmptySequence()
     {
         var missing = Path.Combine(_root, "missing");
+        var unlisted = new HashSet<string>();
 
         SafeFileEnumerator
-            .EnumerateFilesWithLastWriteTime(missing, "*", SearchOption.AllDirectories)
+            .EnumerateFilesWithLastWriteTime(missing, "*", SearchOption.AllDirectories, unlisted)
             .Should().BeEmpty();
+        unlisted.Should().ContainSingle().Which.Should().Be(missing);
+    }
+
+    [Fact]
+    public void EnumerateFilesWithLastWriteTime_SuccessfulListingReportsNoFailures()
+    {
+        var nested = Directory.CreateDirectory(Path.Combine(_root, "Album"));
+        File.WriteAllText(Path.Combine(nested.FullName, "song.flac"), "audio");
+        Directory.CreateDirectory(Path.Combine(_root, "$RECYCLE.BIN"));
+        var unlisted = new HashSet<string>();
+
+        SafeFileEnumerator.EnumerateFilesWithLastWriteTime(_root, "*", SearchOption.AllDirectories, unlisted)
+            .Should().ContainSingle();
+        unlisted.Should().BeEmpty("intentionally excluded system folders are not listing failures");
+    }
+
+    [Fact]
+    public void IsExcludedDirectory_DisappearedChildIsReportedAsUnlisted()
+    {
+        var missing = new DirectoryInfo(Path.Combine(_root, "disappeared"));
+        var unlisted = new HashSet<string>();
+
+        SafeFileEnumerator.IsExcludedDirectory(missing, unlisted).Should().BeTrue();
+        unlisted.Should().ContainSingle().Which.Should().Be(missing.FullName);
+    }
+
+    [Fact]
+    public void EnumerateSafely_FailureOpeningDirectoryIsReported()
+    {
+        var failures = 0;
+        SafeFileEnumerator.EnumerateSafely<string>(
+                () => throw new UnauthorizedAccessException("Directory unavailable"), () => failures++)
+            .Should().BeEmpty();
+        failures.Should().Be(1);
+    }
+
+    [Fact]
+    public void EnumerateSafely_PartialListingIsReportedAndIteratorIsDisposed()
+    {
+        var failures = 0;
+        var disposed = false;
+        IEnumerable<string> PartialListing()
+        {
+            try
+            {
+                yield return "album.flac";
+                throw new IOException("Connection lost before album.cue was listed");
+            }
+            finally { disposed = true; }
+        }
+
+        SafeFileEnumerator.EnumerateSafely(PartialListing, () => failures++)
+            .Should().Equal("album.flac");
+        failures.Should().Be(1);
+        disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public void EnumerateSafely_CancellationIsNotMistakenForListingFailure()
+    {
+        var failures = 0;
+        Action enumerate = () => SafeFileEnumerator.EnumerateSafely<string>(
+            () => throw new OperationCanceledException(), () => failures++).ToList();
+
+        enumerate.Should().Throw<OperationCanceledException>();
+        failures.Should().Be(0);
     }
 
     [Theory]

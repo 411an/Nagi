@@ -46,6 +46,7 @@ public interface ILibraryReader
     Task<Song?> GetSongByFilePathAsync(string filePath);
     Task<IReadOnlyList<Song>> GetSongsByFilePathAsync(string filePath);
     Task<IReadOnlyDictionary<Guid, Song>> GetSongsByIdsAsync(IEnumerable<Guid> songIds);
+    Task<IReadOnlySet<Guid>> GetExistingSongIdsAsync(IEnumerable<Guid> songIds);
     Task<IEnumerable<Song>> GetAllSongsAsync(SongSortOrder sortOrder = SongSortOrder.TitleAsc, CancellationToken token = default);
     Task<IEnumerable<Song>> GetSongsByAlbumIdAsync(Guid albumId, CancellationToken token = default);
     Task<IEnumerable<Song>> GetSongsByArtistIdAsync(Guid artistId, CancellationToken token = default);

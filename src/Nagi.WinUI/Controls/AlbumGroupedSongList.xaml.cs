@@ -27,9 +27,25 @@ public sealed partial class AlbumGroupedSongList : UserControl
         get => _viewModel;
         set
         {
+            if (_viewModel is not null) _viewModel.PropertyChanged -= OnBrowsePropertyChanged;
             _viewModel = value;
             SongListView.ItemsSource = value.Items;
+            _viewModel.PropertyChanged += OnBrowsePropertyChanged;
+            UpdateBrowseStatus();
         }
+    }
+
+    private void OnBrowsePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(BrowseSongListViewModel.HeaderSubtitle) or nameof(BrowseSongListViewModel.IsLoading))
+            UpdateBrowseStatus();
+    }
+
+    private void UpdateBrowseStatus()
+    {
+        BrowseCountLabel.Text = _viewModel.HeaderSubtitle;
+        LoadingRing.IsActive = _viewModel.IsLoading;
+        LoadingRing.Visibility = _viewModel.IsLoading ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public LibraryTreeViewModel? TreeViewModel { get; set; }

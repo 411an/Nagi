@@ -1691,6 +1691,12 @@ Error: {1}</value>
   <data name="SettingsPage_GenreSplitting_Description" xml:space="preserve">
     <value>Define characters used to split multiple genres (e.g. ';/'). Leave empty to disable.</value>
   </data>
+  <data name="SettingsPage_BrowseTrackLimit_Header" xml:space="preserve">
+    <value>Track loading limit</value>
+  </data>
+  <data name="SettingsPage_BrowseTrackLimit_Description" xml:space="preserve">
+    <value>Maximum number of tracks in the central list; 0 — the entire list without a limit (all nested folders).</value>
+  </data>
   <data name="SettingsPage_RescanLibrary_Content" xml:space="preserve">
     <value>Rescan Library</value>
   </data>
@@ -2215,6 +2221,9 @@ Error: {1}</value>
   </data>
   <data name="Shell_TracksCount" xml:space="preserve">
     <value>Tracks: {0}</value>
+  </data>
+  <data name="Shell_LoadedTracksCount" xml:space="preserve">
+    <value>Tracks: {0} of {1}</value>
   </data>
   <data name="Shell_FileInfo" xml:space="preserve">
     <value>File info</value>

@@ -1636,6 +1636,25 @@ public class LibraryService : ILibraryService, ILibraryReader, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetExistingSongIdsAsync(IEnumerable<Guid> songIds)
+    {
+        if (songIds is null) return new HashSet<Guid>();
+
+        var uniqueIds = songIds
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToArray();
+        if (uniqueIds.Length == 0) return new HashSet<Guid>();
+
+        await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+        return await context.Songs.AsNoTracking()
+            .Where(s => EF.Parameter(uniqueIds).Contains(s.Id))
+            .Select(s => s.Id)
+            .ToHashSetAsync()
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<bool> UpdateSongAsync(Song songToUpdate)
     {
         ArgumentNullException.ThrowIfNull(songToUpdate);
@@ -3563,7 +3582,24 @@ public class LibraryService : ILibraryService, ILibraryReader, IDisposable
             .Select(s => new { s.FilePath, s.FileModifiedDate, s.CueFilePath, s.CueFileModifiedDate })
             .ToListAsync(cancellationToken);
 
-        var diskEntries = _fileSystem.EnumerateFilesWithLastWriteTime(folderPath, "*.*", SearchOption.AllDirectories).ToList();
+        var unlistedDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var diskEntries = _fileSystem.EnumerateFilesWithLastWriteTime(
+            folderPath, "*.*", SearchOption.AllDirectories, unlistedDirectories).ToList();
+        var unlistedPrefixes = unlistedDirectories
+            .Select(PathCanonicalizer.Normalize)
+            .Where(path => !string.IsNullOrEmpty(path))
+            .Select(path => path.TrimEnd('\\') + "\\")
+            .ToArray();
+        bool IsUnderUnlistedDirectory(string path)
+        {
+            if (unlistedPrefixes.Length == 0) return false;
+            var normalized = PathCanonicalizer.Normalize(path);
+            return unlistedPrefixes.Any(prefix => normalized.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        }
+        if (unlistedDirectories.Count > 0)
+            _logger.LogWarning(
+                "Could not fully list {Count} directories under '{FolderPath}'. Keeping their songs and CUE metadata until a successful scan.",
+                unlistedDirectories.Count, folderPath);
         var cueFileMap = diskEntries.Where(x => Path.GetExtension(x.Path).Equals(".cue", StringComparison.OrdinalIgnoreCase))
             .ToDictionary(x => x.Path, x => x.LastWriteTimeUtc, StringComparer.OrdinalIgnoreCase);
         var cueDirectories = cueFileMap.Keys.Select(Path.GetDirectoryName).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -3583,6 +3619,9 @@ public class LibraryService : ILibraryService, ILibraryReader, IDisposable
         var filesToUpdate = new List<string>();
         foreach (var (path, diskModTime) in diskFileMap)
         {
+            // An incomplete listing may contain the FLAC but omit its CUE sheet. Do not
+            // collapse existing CUE tracks, or import a partial album, until it can be read fully.
+            if (IsUnderUnlistedDirectory(path)) continue;
             if (dbFileMap.TryGetValue(path, out var existing))
             {
                 var cueChanged = existing.CueFilePath is { } cuePath
@@ -3598,7 +3637,7 @@ public class LibraryService : ILibraryService, ILibraryReader, IDisposable
         }
 
         var filesRemovedFromDisk = dbFileMap.Keys
-            .Where(path => !diskFileMap.ContainsKey(path))
+            .Where(path => !diskFileMap.ContainsKey(path) && !IsUnderUnlistedDirectory(path))
             .ToList();
 
         return (filesToAdd, filesToUpdate, filesRemovedFromDisk);

@@ -97,13 +97,19 @@ public sealed partial class LibraryTreePane : UserControl
     private void Play_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: LibraryTreeNode node })
-            _ = ViewModel.PlayCommand.ExecuteAsync(node);
+        {
+            if (node.Kind == LibraryTreeNodeKind.Song) NodePlayRequested?.Invoke(this, node);
+            else _ = ViewModel.PlayCommand.ExecuteAsync(node);
+        }
     }
 
     private void PlayRecursive_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: LibraryTreeNode node })
-            _ = ViewModel.PlayRecursiveCommand.ExecuteAsync(node);
+        {
+            if (node.Kind == LibraryTreeNodeKind.Song) NodePlayRequested?.Invoke(this, node);
+            else _ = ViewModel.PlayRecursiveCommand.ExecuteAsync(node);
+        }
     }
 
     private void AddToQueue_Click(object sender, RoutedEventArgs e)

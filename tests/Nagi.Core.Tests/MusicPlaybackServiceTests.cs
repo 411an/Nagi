@@ -385,8 +385,8 @@ public class MusicPlaybackServiceTests
         };
         _settingsService.GetRestorePlaybackStateEnabledAsync().Returns(true);
         _settingsService.GetPlaybackStateAsync().Returns(savedState);
-        _libraryService.GetSongsByIdsAsync(Arg.Is<IEnumerable<Guid>>(ids => ids != null && ids.SequenceEqual(songIds)))
-            .Returns(_testSongs.ToDictionary(s => s.Id));
+        _libraryService.GetExistingSongIdsAsync(Arg.Is<IEnumerable<Guid>>(ids => ids != null && ids.SequenceEqual(songIds)))
+            .Returns(_testSongs.Select(s => s.Id).ToHashSet());
 
         // Configure the mock to raise DurationChanged after LoadAsync is called.
         // This is required for the SeekAsync logic in RestoreInternalPlaybackStateAsync to execute.
@@ -440,8 +440,8 @@ public class MusicPlaybackServiceTests
         };
         _settingsService.GetRestorePlaybackStateEnabledAsync().Returns(true);
         _settingsService.GetPlaybackStateAsync().Returns(savedState);
-        _libraryService.GetSongsByIdsAsync(Arg.Any<IEnumerable<Guid>>())
-            .Returns(_testSongs.ToDictionary(s => s.Id));
+        _libraryService.GetExistingSongIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(_testSongs.Select(s => s.Id).ToHashSet());
 
         // Current track is missing in DB!
         _libraryService.GetSongByIdAsync(_testSongs[1].Id).Returns((Song?)null);
@@ -472,8 +472,8 @@ public class MusicPlaybackServiceTests
         };
         _settingsService.GetRestorePlaybackStateEnabledAsync().Returns(true);
         _settingsService.GetPlaybackStateAsync().Returns(savedState);
-        _libraryService.GetSongsByIdsAsync(Arg.Any<IEnumerable<Guid>>())
-            .Returns(new Dictionary<Guid, Song> { [_testSongs[0].Id] = _testSongs[0], [_testSongs[2].Id] = _testSongs[2] });
+        _libraryService.GetExistingSongIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new HashSet<Guid> { _testSongs[0].Id, _testSongs[2].Id });
 
         // Act
         await _service.InitializeAsync();
@@ -481,6 +481,56 @@ public class MusicPlaybackServiceTests
         // Assert
         _service.PlaybackQueue.Should().Equal(_testSongs[0].Id, _testSongs[2].Id);
         _service.CurrentQueueIndex.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_WithCueQueue_RestoresCurrentCueAndNextPreservesOrder()
+    {
+        const string filePath = "C:\\music\\restore-cue.flac";
+        var first = new Song
+        {
+            Id = Guid.NewGuid(), FilePath = filePath, CueTrackNumber = 1,
+            StartOffsetTicks = 0, Duration = TimeSpan.FromSeconds(10), Title = "A"
+        };
+        var second = new Song
+        {
+            Id = Guid.NewGuid(), FilePath = filePath, CueTrackNumber = 2,
+            StartOffsetTicks = TimeSpan.FromSeconds(10).Ticks, Duration = TimeSpan.FromSeconds(20), Title = "B"
+        };
+        var third = new Song
+        {
+            Id = Guid.NewGuid(), FilePath = filePath, CueTrackNumber = 3,
+            StartOffsetTicks = TimeSpan.FromSeconds(30).Ticks, Duration = TimeSpan.FromSeconds(30), Title = "C"
+        };
+        var removedId = Guid.NewGuid();
+        var queueIds = new[] { first.Id, removedId, second.Id, third.Id };
+        var savedState = new PlaybackState
+        {
+            PlaybackQueueTrackIds = queueIds.ToList(),
+            CurrentTrackId = second.Id,
+            CurrentPlaybackQueueIndex = 2
+        };
+        _settingsService.GetRestorePlaybackStateEnabledAsync().Returns(true);
+        _settingsService.GetPlaybackStateAsync().Returns(savedState);
+        _libraryService.GetExistingSongIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new HashSet<Guid> { first.Id, second.Id, third.Id });
+        _libraryService.GetSongByIdAsync(second.Id).Returns(second);
+        _libraryService.GetSongByIdAsync(third.Id).Returns(third);
+
+        await _service.InitializeAsync();
+
+        _service.PlaybackQueue.Should().Equal(first.Id, second.Id, third.Id);
+        _service.CurrentTrack.Should().Be(second);
+        _service.CurrentTrack!.StartOffsetTicks.Should().Be(second.StartOffsetTicks);
+        _service.CurrentTrack.Duration.Should().Be(second.Duration);
+        _service.CurrentQueueIndex.Should().Be(1);
+        await _audioPlayer.Received(1).LoadAsync(second);
+        await _libraryService.DidNotReceive().GetSongsByIdsAsync(Arg.Any<IEnumerable<Guid>>());
+
+        await _service.NextAsync();
+
+        _service.CurrentTrack.Should().Be(third);
+        _service.CurrentQueueIndex.Should().Be(2);
     }
 
     #endregion

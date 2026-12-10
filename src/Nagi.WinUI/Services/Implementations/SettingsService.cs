@@ -60,6 +60,7 @@ public class SettingsService : IUISettingsService, IDisposable
     private const string PlayerBackgroundMaterialKey = "PlayerBackgroundMaterial";
     private const string PlayerTintIntensityKey = "PlayerTintIntensity";
     private const string SongsPerPageKey = "SongsPerPage";
+    private const string BrowseTrackLimitKey = "BrowseTrackLimit";
     private const string GenreSplitCharactersKey = "GenreSplitCharacters";
     private const string IgnoreLeadingArticlesOnSortKey = "IgnoreLeadingArticlesOnSort";
     private const string ShellBrowseStateKey = "ShellBrowseState";
@@ -105,6 +106,7 @@ public class SettingsService : IUISettingsService, IDisposable
     public event Action<string>? LanguageChanged;
     public event Action? PlayerDesignSettingsChanged;
     public event Action<int>? SongsPerPageChanged;
+    public event Action<int>? BrowseTrackLimitChanged;
     public event Action? GenreSplitCharactersChanged;
     public event Action<bool>? IgnoreLeadingArticlesOnSortEnabledChanged;
 
@@ -155,6 +157,7 @@ public class SettingsService : IUISettingsService, IDisposable
             SetPlayerBackgroundMaterialAsync(SettingsDefaults.DefaultPlayerBackgroundMaterial),
             SetPlayerTintIntensityAsync(SettingsDefaults.DefaultPlayerTintIntensity),
             SetSongsPerPageAsync(SettingsDefaults.DefaultSongsPerPage),
+            SetBrowseTrackLimitAsync(SettingsDefaults.DefaultBrowseTrackLimit),
             SetGenreSplitCharactersAsync(SettingsDefaults.DefaultGenreSplitCharacters),
             SetIgnoreLeadingArticlesOnSortEnabledAsync(SettingsDefaults.IgnoreLeadingArticlesOnSortEnabled)
         };
@@ -541,6 +544,17 @@ public class SettingsService : IUISettingsService, IDisposable
     public Task SetSongsPerPageAsync(int songsPerPage)
     {
         return SetValueAndNotifyAsync(SongsPerPageKey, songsPerPage, SettingsDefaults.DefaultSongsPerPage, SongsPerPageChanged);
+    }
+
+    public Task<int> GetBrowseTrackLimitAsync()
+    {
+        var limit = GetValue(BrowseTrackLimitKey, SettingsDefaults.DefaultBrowseTrackLimit);
+        return Task.FromResult(limit < 0 ? SettingsDefaults.DefaultBrowseTrackLimit : limit);
+    }
+
+    public Task SetBrowseTrackLimitAsync(int limit)
+    {
+        return SetValueAndNotifyAsync(BrowseTrackLimitKey, Math.Max(0, limit), SettingsDefaults.DefaultBrowseTrackLimit, BrowseTrackLimitChanged);
     }
 
     public Task<ShellBrowseState?> GetShellBrowseStateAsync()

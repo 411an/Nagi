@@ -9,6 +9,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="CommunityToolkit.Mvvm" />
         <PackageReference Include="coverlet.MTP">
             <PrivateAssets>all</PrivateAssets>
         </PackageReference>
@@ -29,5 +30,10 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\src\Nagi.Core\Nagi.Core.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Compile Include="..\..\src\Nagi.WinUI\ViewModels\BrowseSongListViewModel.cs" Link="WinUI\BrowseSongListViewModel.cs" />
+        <Compile Include="..\..\src\Nagi.WinUI\Helpers\ObservableRangeCollection.cs" Link="WinUI\ObservableRangeCollection.cs" />
     </ItemGroup>
 </Project>

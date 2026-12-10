@@ -28,7 +28,8 @@ public static class SafeFileEnumerator
     public static IEnumerable<(string Path, DateTime LastWriteTimeUtc)> EnumerateFilesWithLastWriteTime(
         string rootPath,
         string searchPattern,
-        SearchOption searchOption)
+        SearchOption searchOption,
+        ICollection<string>? unlistedDirectories = null)
     {
         if (string.IsNullOrWhiteSpace(rootPath)) yield break;
 
@@ -39,10 +40,16 @@ public static class SafeFileEnumerator
         while (pending.Count > 0)
         {
             var directory = pending.Pop();
+            void MarkUnlisted() => unlistedDirectories?.Add(directory.FullName);
             var identity = TryGetDirectoryIdentity(directory);
-            if (identity is null || !visited.Add(identity)) continue;
+            if (identity is null)
+            {
+                MarkUnlisted();
+                continue;
+            }
+            if (!visited.Add(identity)) continue;
 
-            foreach (var file in EnumerateFilesSafely(directory, searchPattern))
+            foreach (var file in EnumerateSafely(() => directory.EnumerateFiles(searchPattern), MarkUnlisted))
             {
                 string path;
                 DateTime lastWriteTimeUtc;
@@ -53,6 +60,7 @@ public static class SafeFileEnumerator
                 }
                 catch (Exception ex) when (IsRecoverableFileSystemException(ex))
                 {
+                    MarkUnlisted();
                     continue;
                 }
 
@@ -61,27 +69,36 @@ public static class SafeFileEnumerator
 
             if (searchOption == SearchOption.TopDirectoryOnly) continue;
 
-            foreach (var child in EnumerateDirectoriesSafely(directory))
+            foreach (var child in EnumerateSafely(() => directory.EnumerateDirectories(), MarkUnlisted))
             {
-                if (IsExcludedDirectory(child)) continue;
+                if (IsExcludedDirectory(child, unlistedDirectories)) continue;
                 pending.Push(child);
             }
         }
     }
 
-    internal static bool IsExcludedDirectory(DirectoryInfo directory)
+    internal static bool IsExcludedDirectory(DirectoryInfo directory, ICollection<string>? unlistedDirectories = null)
     {
         if (ExcludedDirectoryNames.Contains(directory.Name)) return true;
         if (directory.Name.Length > 0 && directory.Name[0] == '$') return true;
 
         try
         {
-            return IsExcludedAttributes(directory.Attributes);
+            var attributes = directory.Attributes;
+            if (attributes == (FileAttributes)(-1))
+            {
+                // FileSystemInfo can return -1, rather than throw, when a discovered
+                // directory disappears or becomes inaccessible before it is inspected.
+                unlistedDirectories?.Add(directory.FullName);
+                return true;
+            }
+            return IsExcludedAttributes(attributes);
         }
         catch (Exception ex) when (IsRecoverableFileSystemException(ex))
         {
             // If a child cannot be classified safely, skip it for this scan. Treating an
             // unreadable reparse point as ordinary could reintroduce a traversal cycle.
+            unlistedDirectories?.Add(directory.FullName);
             return true;
         }
     }
@@ -110,74 +127,38 @@ public static class SafeFileEnumerator
         }
     }
 
-    private static IEnumerable<FileInfo> EnumerateFilesSafely(DirectoryInfo directory, string searchPattern)
+    internal static IEnumerable<T> EnumerateSafely<T>(Func<IEnumerable<T>> enumerate, Action onFailure)
     {
-        IEnumerator<FileInfo>? enumerator = null;
+        IEnumerator<T> enumerator;
         try
         {
-            enumerator = directory.EnumerateFiles(searchPattern).GetEnumerator();
+            enumerator = enumerate().GetEnumerator();
         }
         catch (Exception ex) when (IsRecoverableFileSystemException(ex))
         {
-            // Handled below by returning an empty sequence.
+            onFailure();
+            yield break;
         }
-
-        if (enumerator is null) yield break;
 
         using (enumerator)
         {
             while (true)
             {
-                var shouldStop = false;
-                var hasNext = false;
+                T item;
                 try
                 {
-                    hasNext = enumerator.MoveNext();
+                    if (!enumerator.MoveNext()) yield break;
+                    item = enumerator.Current;
                 }
                 catch (Exception ex) when (IsRecoverableFileSystemException(ex))
                 {
                     // An iterator that throws is not guaranteed to advance. Stop this directory
                     // instead of retrying the same failing MoveNext forever.
-                    shouldStop = true;
+                    onFailure();
+                    yield break;
                 }
 
-                if (shouldStop || !hasNext) yield break;
-                if (enumerator.Current is { } file) yield return file;
-            }
-        }
-    }
-
-    private static IEnumerable<DirectoryInfo> EnumerateDirectoriesSafely(DirectoryInfo directory)
-    {
-        IEnumerator<DirectoryInfo>? enumerator = null;
-        try
-        {
-            enumerator = directory.EnumerateDirectories().GetEnumerator();
-        }
-        catch (Exception ex) when (IsRecoverableFileSystemException(ex))
-        {
-            // Handled below by returning an empty sequence.
-        }
-
-        if (enumerator is null) yield break;
-
-        using (enumerator)
-        {
-            while (true)
-            {
-                var shouldStop = false;
-                var hasNext = false;
-                try
-                {
-                    hasNext = enumerator.MoveNext();
-                }
-                catch (Exception ex) when (IsRecoverableFileSystemException(ex))
-                {
-                    shouldStop = true;
-                }
-
-                if (shouldStop || !hasNext) yield break;
-                if (enumerator.Current is { } child) yield return child;
+                yield return item;
             }
         }
     }

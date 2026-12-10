@@ -103,7 +103,7 @@ public class MultiArtistTests : IDisposable
         }
 
         _fileSystem.DirectoryExists(folderPath).Returns(true);
-        _fileSystem.EnumerateFilesWithLastWriteTime(folderPath, "*.*", SearchOption.AllDirectories).Returns(new[] { (filePath, DateTime.UtcNow) });
+        _fileSystem.EnumerateFilesWithLastWriteTime(folderPath, "*.*", SearchOption.AllDirectories, Arg.Any<ICollection<string>>()).Returns(new[] { (filePath, DateTime.UtcNow) });
         _fileSystem.GetExtension(Arg.Any<string>()).Returns(".mp3");
         _fileSystem.GetFileNameWithoutExtension(filePath).Returns("song");
 
@@ -173,7 +173,7 @@ public class MultiArtistTests : IDisposable
         }
 
         _fileSystem.DirectoryExists(folderPath).Returns(true);
-        _fileSystem.EnumerateFilesWithLastWriteTime(folderPath, "*.*", SearchOption.AllDirectories).Returns(new[] { (filePath, DateTime.UtcNow) });
+        _fileSystem.EnumerateFilesWithLastWriteTime(folderPath, "*.*", SearchOption.AllDirectories, Arg.Any<ICollection<string>>()).Returns(new[] { (filePath, DateTime.UtcNow) });
         _fileSystem.GetExtension(Arg.Any<string>()).Returns(".mp3");
 
         var metadata = new SongFileMetadata

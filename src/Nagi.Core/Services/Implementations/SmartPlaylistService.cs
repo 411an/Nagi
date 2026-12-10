@@ -622,7 +622,7 @@ public class SmartPlaylistService : ISmartPlaylistService
     {
         if (pageNumber < 1) pageNumber = 1;
         if (pageSize < 1) pageSize = 50;
-        if (pageSize > 500) pageSize = 500;
+        if (pageSize > Paging.MaxPageSize) pageSize = Paging.MaxPageSize;
     }
 
     #endregion

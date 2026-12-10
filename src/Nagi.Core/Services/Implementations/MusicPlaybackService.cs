@@ -1375,14 +1375,17 @@ public class MusicPlaybackService : IMusicPlaybackService, IDisposable
 
         // Songs can leave the library while the app is closed, for example when it is rescanned. Stale ids made
         // play try them one by one, log an error and stop. Based on upstream Nagi 9aa4a5ae.
-        IReadOnlyDictionary<Guid, Song> librarySongs = savedIds.Count > 0
-            ? await _libraryService.GetSongsByIdsAsync(savedIds).ConfigureAwait(false)
-            : new Dictionary<Guid, Song>();
-        if (librarySongs.Count < savedIds.Count)
+        // SQLite's async queries can still execute synchronously. Validate only IDs off the UI thread;
+        // the current song (including its CUE boundaries) is loaded separately below.
+        IReadOnlySet<Guid> existingSongIds = savedIds.Count > 0
+            ? await Task.Run(() => _libraryService.GetExistingSongIdsAsync(savedIds)).ConfigureAwait(false)
+            : new HashSet<Guid>();
+        if (_isDisposed) return false;
+        if (existingSongIds.Count < savedIds.Count)
             _logger.LogWarning("Dropped {Count} songs no longer in the library from the restored queue.",
-                savedIds.Count - librarySongs.Count);
+                savedIds.Count - existingSongIds.Count);
 
-        _playbackQueue = savedIds.Where(librarySongs.ContainsKey).ToList();
+        _playbackQueue = savedIds.Where(existingSongIds.Contains).ToList();
         RebuildPlaybackQueueIndex();
 
         if (!_playbackQueue.Any()) return false;
@@ -1390,7 +1393,7 @@ public class MusicPlaybackService : IMusicPlaybackService, IDisposable
         if (IsShuffleEnabled)
         {
             _shuffledQueue = (state.ShuffledQueueTrackIds ?? Enumerable.Empty<Guid>())
-                .Where(librarySongs.ContainsKey).ToList();
+                .Where(existingSongIds.Contains).ToList();
             RebuildShuffledQueueIndex();
 
             // Ensure shuffled queue is valid, otherwise regenerate it.
